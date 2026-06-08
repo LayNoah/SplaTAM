@@ -23,12 +23,11 @@ from datasets.gradslam_datasets import (load_dataset_config, ICLDataset, Replica
                                         ScannetDataset, Ai2thorDataset, Record3DDataset, RealsenseDataset, TUMDataset,
                                         ScannetPPDataset, NeRFCaptureDataset)
 from utils.common_utils import seed_everything, save_params
-from utils.recon_helpers import setup_camera
+from utils.recon_helpers import setup_camera, render_gaussians
 from utils.gs_helpers import (params2rendervar, params2depthplussilhouette,
                               report_progress, eval, l1_loss_v1)
 from utils.gs_external import calc_ssim, densify, get_expon_lr_func, update_learning_rate, build_rotation
 
-from diff_gaussian_rasterization import GaussianRasterizer as Renderer
 
 
 def get_dataset(config_dict, basedir, sequence, **kwargs):
@@ -117,12 +116,12 @@ def get_loss_gs(params, curr_data, variables, loss_weights):
     depth_sil_rendervar = params2depthplussilhouette(params, curr_data['w2c'])
 
     # RGB Rendering
-    rendervar['means2D'].retain_grad()
-    im, radius, _, = Renderer(raster_settings=curr_data['cam'])(**rendervar)
-    variables['means2D'] = rendervar['means2D']  # Gradient only accum from colour render for densification
+    im, radius, _, info = render_gaussians(curr_data['cam'], **rendervar)
+    variables['means2D'] = info['means2d']  # Gradient only accum from colour render for densification
+    variables['means2D_dims'] = (info['width'], info['height'])
 
     # Depth & Silhouette Rendering
-    depth_sil, _, _, = Renderer(raster_settings=curr_data['cam'])(**depth_sil_rendervar)
+    depth_sil, _, _, _ = render_gaussians(curr_data['cam'], **depth_sil_rendervar)
     depth = depth_sil[0, :, :].unsqueeze(0)
     silhouette = depth_sil[1, :, :]
 

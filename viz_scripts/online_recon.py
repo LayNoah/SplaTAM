@@ -15,11 +15,8 @@ import open3d as o3d
 import torch
 import torch.nn.functional as F
 
-from diff_gaussian_rasterization import GaussianRasterizer as Renderer
-from diff_gaussian_rasterization import GaussianRasterizationSettings as Camera
-
 from utils.common_utils import seed_everything
-from utils.recon_helpers import setup_camera
+from utils.recon_helpers import setup_camera, render_gaussians
 from utils.slam_helpers import get_depth_and_silhouette
 from utils.slam_external import build_rotation
 
@@ -85,20 +82,18 @@ def get_rendervars(params, w2c, curr_timestep):
         log_scales = selected_params['log_scales']
     w2c = torch.tensor(w2c).cuda().float()
     rendervar = {
-        'means3D': selected_params['means3D'],
-        'colors_precomp': selected_params['rgb_colors'],
-        'rotations': torch.nn.functional.normalize(selected_params['unnorm_rotations']),
-        'opacities': torch.sigmoid(selected_params['logit_opacities']),
+        'means': selected_params['means3D'],
+        'colors': selected_params['rgb_colors'],
+        'quats': torch.nn.functional.normalize(selected_params['unnorm_rotations']),
+        'opacities': torch.sigmoid(selected_params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(selected_params['means3D'], device="cuda")
     }
     depth_rendervar = {
-        'means3D': selected_params['means3D'],
-        'colors_precomp': get_depth_and_silhouette(selected_params['means3D'], w2c),
-        'rotations': torch.nn.functional.normalize(selected_params['unnorm_rotations']),
-        'opacities': torch.sigmoid(selected_params['logit_opacities']),
+        'means': selected_params['means3D'],
+        'colors': get_depth_and_silhouette(selected_params['means3D'], w2c),
+        'quats': torch.nn.functional.normalize(selected_params['unnorm_rotations']),
+        'opacities': torch.sigmoid(selected_params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(selected_params['means3D'], device="cuda")
     }
     return rendervar, depth_rendervar
 
@@ -119,21 +114,10 @@ def make_lineset(all_pts, all_cols, num_lines):
 def render(w2c, k, timestep_data, timestep_depth_data, cfg):
     with torch.no_grad():
         cam = setup_camera(cfg['viz_w'], cfg['viz_h'], k, w2c, cfg['viz_near'], cfg['viz_far'])
-        white_bg_cam = Camera(
-            image_height=cam.image_height,
-            image_width=cam.image_width,
-            tanfovx=cam.tanfovx,
-            tanfovy=cam.tanfovy,
-            bg=torch.tensor([1, 1, 1], dtype=torch.float32, device="cuda"),
-            scale_modifier=cam.scale_modifier,
-            viewmatrix=cam.viewmatrix,
-            projmatrix=cam.projmatrix,
-            sh_degree=cam.sh_degree,
-            campos=cam.campos,
-            prefiltered=cam.prefiltered
-        )
-        im, _, depth, = Renderer(raster_settings=white_bg_cam)(**timestep_data)
-        depth_sil, _, _, = Renderer(raster_settings=cam)(**timestep_depth_data)
+        white_bg_cam = setup_camera(cfg['viz_w'], cfg['viz_h'], k, w2c, cfg['viz_near'], cfg['viz_far'],
+                                    bg=(1.0, 1.0, 1.0))
+        im, _, depth, _ = render_gaussians(white_bg_cam, **timestep_data)
+        depth_sil, _, _, _ = render_gaussians(cam, **timestep_depth_data)
         differentiable_depth = depth_sil[0, :, :].unsqueeze(0)
         sil = depth_sil[1, :, :].unsqueeze(0)
         return im, depth, sil

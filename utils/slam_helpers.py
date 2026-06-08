@@ -111,12 +111,11 @@ def params2rendervar(params):
         log_scales = params['log_scales']
     # Initialize Render Variables
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': params['rgb_colors'],
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': params['rgb_colors'],
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -129,12 +128,11 @@ def transformed_params2rendervar(params, transformed_gaussians):
         log_scales = params['log_scales']
     # Initialize Render Variables
     rendervar = {
-        'means3D': transformed_gaussians['means3D'],
-        'colors_precomp': params['rgb_colors'],
-        'rotations': F.normalize(transformed_gaussians['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_gaussians['means3D'],
+        'colors': params['rgb_colors'],
+        'quats': F.normalize(transformed_gaussians['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -163,12 +161,11 @@ def params2silhouette(params):
     sil_color = torch.zeros_like(params['rgb_colors'])
     sil_color[:, 0] = 1.0
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': sil_color,
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': sil_color,
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -183,12 +180,11 @@ def transformed_params2silhouette(params, transformed_gaussians):
     sil_color = torch.zeros_like(params['rgb_colors'])
     sil_color[:, 0] = 1.0
     rendervar = {
-        'means3D': transformed_gaussians['means3D'],
-        'colors_precomp': sil_color,
-        'rotations': F.normalize(transformed_gaussians['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_gaussians['means3D'],
+        'colors': sil_color,
+        'quats': F.normalize(transformed_gaussians['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -221,12 +217,11 @@ def params2depthplussilhouette(params, w2c):
         log_scales = params['log_scales']
     # Initialize Render Variables
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': get_depth_and_silhouette(params['means3D'], w2c),
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': get_depth_and_silhouette(params['means3D'], w2c),
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -239,12 +234,11 @@ def transformed_params2depthplussilhouette(params, w2c, transformed_gaussians):
         log_scales = params['log_scales']
     # Initialize Render Variables
     rendervar = {
-        'means3D': transformed_gaussians['means3D'],
-        'colors_precomp': get_depth_and_silhouette(transformed_gaussians['means3D'], w2c),
-        'rotations': F.normalize(transformed_gaussians['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_gaussians['means3D'],
+        'colors': get_depth_and_silhouette(transformed_gaussians['means3D'], w2c),
+        'quats': F.normalize(transformed_gaussians['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(log_scales),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 

@@ -98,9 +98,22 @@ def _ssim(img1, img2, window, window_size, channel, size_average=True):
 
 
 def accumulate_mean2d_gradient(variables):
-    variables['means2D_gradient_accum'][variables['seen']] += torch.norm(
-        variables['means2D'].grad[variables['seen'], :2], dim=-1)
-    variables['denom'][variables['seen']] += 1
+    # gsplat returns screen-space means as [C, N, 2] (single camera -> [1, N, 2]);
+    # collapse the camera dim to match the per-Gaussian [N, 2] layout used here.
+    grad = variables['means2D'].grad
+    if grad.dim() == 3:
+        grad = grad.squeeze(0)
+    grad = grad[:, :2].clone()
+    # gsplat gradients are in pixel space; rescale to NDC ([-1, 1]) so the
+    # densification grad_thresh stays resolution-independent (matches the previous
+    # rasterizer's NDC screen-space gradients).
+    if 'means2D_dims' in variables:
+        W, H = variables['means2D_dims']
+        grad[:, 0] *= W / 2.0
+        grad[:, 1] *= H / 2.0
+    seen = variables['seen']
+    variables['means2D_gradient_accum'][seen] += torch.norm(grad[seen], dim=-1)
+    variables['denom'][seen] += 1
     return variables
 
 

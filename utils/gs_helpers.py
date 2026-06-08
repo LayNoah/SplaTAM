@@ -6,10 +6,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 
-from utils.recon_helpers import setup_camera
+from utils.recon_helpers import setup_camera, render_gaussians
 from utils.slam_external import build_rotation,calc_psnr
-
-from diff_gaussian_rasterization import GaussianRasterizer as Renderer
 
 from pytorch_msssim import ms_ssim
 from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
@@ -188,24 +186,22 @@ def o3d_knn(pts, num_knn):
 
 def params2rendervar(params):
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': params['rgb_colors'],
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': params['rgb_colors'],
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
 
 def transformed_params2rendervar(params, transformed_pts):
     rendervar = {
-        'means3D': transformed_pts,
-        'colors_precomp': params['rgb_colors'],
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_pts,
+        'colors': params['rgb_colors'],
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -228,12 +224,11 @@ def params2silhouette(params):
     sil_color = torch.zeros_like(params['rgb_colors'])
     sil_color[:, 0] = 1.0
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': sil_color,
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': sil_color,
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -242,12 +237,11 @@ def transformed_params2silhouette(params, transformed_pts):
     sil_color = torch.zeros_like(params['rgb_colors'])
     sil_color[:, 0] = 1.0
     rendervar = {
-        'means3D': transformed_pts,
-        'colors_precomp': sil_color,
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_pts,
+        'colors': sil_color,
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -274,24 +268,22 @@ def get_depth_and_silhouette(pts_3D, w2c):
 
 def params2depthplussilhouette(params, w2c):
     rendervar = {
-        'means3D': params['means3D'],
-        'colors_precomp': get_depth_and_silhouette(params['means3D'], w2c),
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': params['means3D'],
+        'colors': get_depth_and_silhouette(params['means3D'], w2c),
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
 
 def transformed_params2depthplussilhouette(params, w2c, transformed_pts):
     rendervar = {
-        'means3D': transformed_pts,
-        'colors_precomp': get_depth_and_silhouette(transformed_pts, w2c),
-        'rotations': F.normalize(params['unnorm_rotations']),
-        'opacities': torch.sigmoid(params['logit_opacities']),
+        'means': transformed_pts,
+        'colors': get_depth_and_silhouette(transformed_pts, w2c),
+        'quats': F.normalize(params['unnorm_rotations']),
+        'opacities': torch.sigmoid(params['logit_opacities']).squeeze(-1),
         'scales': torch.exp(torch.tile(params['log_scales'], (1, 3))),
-        'means2D': torch.zeros_like(params['means3D'], requires_grad=True, device="cuda") + 0
     }
     return rendervar
 
@@ -415,13 +407,13 @@ def report_progress(params, data, i, progress_bar, iter_time_idx, sil_thres, eve
         depth_sil_rendervar = params2depthplussilhouette(params, data['w2c'])
 
         # Initialize Render Variables
-        depth_sil, _, _, = Renderer(raster_settings=data['cam'])(**depth_sil_rendervar)
+        depth_sil, _, _, _ = render_gaussians(data['cam'], **depth_sil_rendervar)
         rastered_depth = depth_sil[0, :, :].unsqueeze(0)
         valid_depth_mask = (data['depth'] > 0)
         silhouette = depth_sil[1, :, :]
         presence_sil_mask = (silhouette > sil_thres)
 
-        im, _, _, = Renderer(raster_settings=data['cam'])(**rendervar)
+        im, _, _, _ = render_gaussians(data['cam'], **rendervar)
         if tracking:
             psnr = calc_psnr(im * presence_sil_mask, data['im'] * presence_sil_mask).mean()
         else:
@@ -496,14 +488,14 @@ def eval(dataset, final_params, num_frames, eval_dir, sil_thres, mapping_iters, 
         depth_sil_rendervar = params2depthplussilhouette(final_params, w2c)
 
         # Render Depth & Silhouette
-        depth_sil, _, _, = Renderer(raster_settings=curr_data['cam'])(**depth_sil_rendervar)
+        depth_sil, _, _, _ = render_gaussians(curr_data['cam'], **depth_sil_rendervar)
         rastered_depth = depth_sil[0, :, :].unsqueeze(0)
         valid_depth_mask = (curr_data['depth'] > 0)
         silhouette = depth_sil[1, :, :]
         presence_sil_mask = (silhouette > sil_thres)
-        
+
         # Render RGB and Calculate PSNR
-        im, radius, _, = Renderer(raster_settings=curr_data['cam'])(**rendervar)
+        im, radius, _, _ = render_gaussians(curr_data['cam'], **rendervar)
         if mapping_iters==0 and not add_new_gaussians:
             weighted_im = im * presence_sil_mask
             weighted_gt_im = curr_data['im'] * presence_sil_mask
